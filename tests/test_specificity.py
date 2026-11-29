@@ -14,7 +14,6 @@ from genotyping_primers.specificity import (
     resolve_database,
 )
 
-
 # --- local -------------------------------------------------------------------
 
 

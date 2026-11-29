@@ -81,11 +81,78 @@ def three_prime_complementarity(left: str, right: str, window: int = 6) -> int:
     a = left.upper()[-window:][::-1]  # read 3'->5'
     b = right.upper()[-window:][::-1]
     length = 0
-    for base_a, base_b in zip(a, b):
+    for base_a, base_b in zip(a, b, strict=False):
         if (base_a, base_b) not in _WATSON_CRICK:
             break
         length += 1
     return length
+
+
+def half_gc_fractions(seq: str) -> tuple[float, float]:
+    """GC of the 5' half and of the 3' half, as fractions.
+
+    KOD One asks for a primer whose GC sits in the 5' half rather than at the
+    3' end: 60-70 % over the 5' half against 40-50 % over the 3' half. A primer
+    loaded at its 3' end primes off partial matches and gives smears and extra
+    bands. For an odd length the middle base belongs to neither half, so the two
+    halves are the same size and comparable.
+    """
+    half = len(seq) // 2
+    if half == 0:
+        return 0.0, 0.0
+    return gc_fraction(seq[:half]), gc_fraction(seq[-half:])
+
+
+def ends_with_gc(seq: str) -> bool:
+    """True when the 3'-terminal base is G or C, which seats the extension."""
+    return bool(seq) and seq[-1].upper() in "GC"
+
+
+def longest_hairpin_stem(seq: str, min_loop: int = 3) -> int:
+    """Longest stem the primer can fold back on itself to form.
+
+    Walks every closing base pair that leaves at least ``min_loop`` unpaired
+    bases between its partners, extends the stem outwards while the bases keep
+    pairing, and returns the longest uninterrupted stem found. 0 means the
+    primer cannot pair with itself across a loop of that size. It is a geometry
+    count, not a free energy, so it is deliberately blunt.
+    """
+    s = seq.upper()
+    n = len(s)
+    best = 0
+    for i in range(n):
+        base_i = s[i]
+        for j in range(i + min_loop + 1, n):
+            if (base_i, s[j]) not in _WATSON_CRICK:
+                continue
+            stem = 1
+            while (
+                i - stem >= 0
+                and j + stem < n
+                and (s[i - stem], s[j + stem]) in _WATSON_CRICK
+            ):
+                stem += 1
+            if stem > best:
+                best = stem
+    return best
+
+
+def self_dimer_3prime(seq: str, window: int = 6) -> int:
+    """Length of the longest 3'-terminal stretch that pairs with itself.
+
+    Two copies of a primer whose last ``k`` bases are their own reverse
+    complement lie antiparallel over those ``k`` bases, with each 3' end
+    paired and ready to extend on the other. So this returns the largest
+    ``k <= window`` for which ``seq[-k:]`` equals its reverse complement
+    (only even ``k`` can). 0 means the 3' end is not self-complementary.
+    """
+    s = seq.upper()
+    best = 0
+    for k in range(2, min(window, len(s)) + 1, 2):
+        tail = s[-k:]
+        if tail == reverse_complement(tail):
+            best = k
+    return best
 
 
 # --- Nearest-neighbour Tm ----------------------------------------------------
@@ -192,11 +259,15 @@ def count_near_matches(haystack: str, needle: str, max_mismatches: int) -> tuple
 __all__ = [
     "count_near_matches",
     "count_occurrences",
+    "ends_with_gc",
     "find_all",
     "gc_fraction",
+    "half_gc_fractions",
     "is_unambiguous",
+    "longest_hairpin_stem",
     "longest_homopolymer",
     "melting_temp_nn",
     "reverse_complement",
+    "self_dimer_3prime",
     "three_prime_complementarity",
 ]

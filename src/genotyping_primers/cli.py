@@ -14,7 +14,7 @@ import pathlib
 import sys
 
 from . import __version__
-from .config import DEFAULT_SPECIES, SPECIFICITY_BACKENDS, DesignConfig
+from .config import DEFAULT_SPECIES, POLYMERASES, SPECIFICITY_BACKENDS, DesignConfig
 from .design import (
     DesignError,
     design,
@@ -139,24 +139,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     properties = parser.add_argument_group("primer properties")
     properties.add_argument(
-        "--tm", type=float, default=DesignConfig.tm_target, metavar="C",
-        help="target melting temperature (default: %(default)s)",
+        "--polymerase", choices=POLYMERASES, default="default",
+        help=(
+            "primer design rules: 'default' is a generic Tm 60 C primer; 'kod-one' follows "
+            "the KOD One manual (25-35 mer, Tm >= 65 C, GC 45-60 %%, GC towards the 5' end, "
+            "3' G/C, no hairpin), relaxing the rules step by step if nothing fits "
+            "(default: %(default)s)"
+        ),
+    )
+    properties.add_argument(
+        "--no-relax", action="store_true",
+        help="with --polymerase kod-one, design under the full rules or not at all",
+    )
+    properties.add_argument(
+        "--tm", type=float, default=None, metavar="C",
+        help="target melting temperature (default: 60, or 65 with kod-one)",
     )
     properties.add_argument(
         "--tm-range", type=_float_pair, metavar="LO,HI",
-        help="acceptable Tm window (default: 58,62)",
+        help="acceptable Tm window (default: 58,62, or 65,72 with kod-one)",
     )
     properties.add_argument(
-        "--max-tm-diff", type=float, default=DesignConfig.max_tm_diff, metavar="C",
-        help="largest Tm difference within a pair (default: %(default)s)",
+        "--max-tm-diff", type=float, default=None, metavar="C",
+        help="largest Tm difference within a pair (default: 3, or 2 with kod-one)",
     )
     properties.add_argument(
         "--length", type=_int_pair, metavar="LO,HI",
-        help="acceptable primer length (default: 20,30)",
+        help="acceptable primer length (default: 20,30, or 25,35 with kod-one)",
     )
     properties.add_argument(
         "--gc", type=_float_pair, metavar="LO,HI",
-        help="acceptable GC fraction (default: 0.4,0.6)",
+        help="acceptable GC fraction (default: 0.4,0.6, or 0.45,0.6 with kod-one)",
     )
 
     specificity = parser.add_argument_group("specificity")
@@ -212,12 +225,12 @@ def _resolve_insert(text: str) -> tuple[str, str]:
 
 
 def _config_from(args: argparse.Namespace) -> DesignConfig:
+    if args.no_relax and args.polymerase != "kod-one":
+        raise ValueError("--no-relax applies only with --polymerase kod-one")
     kwargs: dict = {
         "homology_arm": args.arm,
         "min_clearance": args.min_clearance,
         "search_span": args.span,
-        "tm_target": args.tm,
-        "max_tm_diff": args.max_tm_diff,
         "specificity": args.specificity,
         "species": normalise_species(args.species) if args.species else "",
         "gggenome_db": args.gggenome_db,
@@ -226,12 +239,21 @@ def _config_from(args: argparse.Namespace) -> DesignConfig:
         "alternatives": args.alternatives,
         "min_band_difference": args.min_band_difference,
     }
+    # Only what the user typed overrides the chosen preset.
+    if args.tm is not None:
+        kwargs["tm_target"] = args.tm
+    if args.max_tm_diff is not None:
+        kwargs["max_tm_diff"] = args.max_tm_diff
     if args.tm_range:
         kwargs["tm_range"] = args.tm_range
     if args.length:
         kwargs["length_range"] = (int(args.length[0]), int(args.length[1]))
     if args.gc:
         kwargs["gc_range"] = args.gc
+    if args.polymerase == "kod-one":
+        if args.no_relax:
+            kwargs["relax"] = False
+        return DesignConfig.kod_one(**kwargs)
     return DesignConfig(**kwargs)
 
 

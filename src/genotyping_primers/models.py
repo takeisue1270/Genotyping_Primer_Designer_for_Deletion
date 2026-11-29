@@ -160,6 +160,11 @@ class Primer:
     gc: float
     clearance: int = 0
     specificity: SpecificityHits | None = None
+    #: Step of the relaxation ladder the primer was found at (0 = every rule
+    #: met) and what had been given up by then. Always 0 / "" in the default
+    #: preset, which has no ladder.
+    tier: int = 0
+    relaxed: str = ""
 
     @property
     def length(self) -> int:

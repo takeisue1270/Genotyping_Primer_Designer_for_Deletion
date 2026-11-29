@@ -109,6 +109,11 @@ def text_report(result: DesignResult, config: DesignConfig) -> str:
         f"  excluded   {config.homology_arm} bp homology arm on each side; "
         f"{config.min_clearance} bp of clearance asked for beyond it"
     )
+    if config.polymerase == "kod-one":
+        lines.append(
+            "  polymerase KOD One primer rules (see the README)"
+            + ("; relaxed step by step if nothing fits" if config.relax else "; not relaxed")
+        )
     lines.append("")
 
     if not result.pairs:

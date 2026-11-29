@@ -174,8 +174,56 @@ is a property of the edit rather than of a particular pair.
 | *3' N nt occur N times* | The full primer is unique but its 3' end is repetitive, which is where mispriming starts. | Prefer an alternative. |
 | *the two bands differ by only N bp* | Under `--min-band-difference` (50 bp): a normal agarose gel will not resolve them. | Delete more, run a higher-percentage gel, or sequence across the junction. |
 | *the edit does not change the length* | The insert is the same size as the deletion, so no PCR across it can separate the genotypes. | Sequence across the junction, or use a primer inside the insert. |
-| *the unedited band is N bp* | Long enough (> 3 kb) that a failed reaction and a deleted allele look alike. | Keep a positive control on the gel, or lower `--span`. |
+| *the unedited band is N bp* | Long enough (> 3 kb; > 8 kb with `--polymerase kod-one`) that a failed reaction and a deleted allele look alike. | Keep a positive control on the gel, or lower `--span`. |
+| *found only after relaxing the KOD One rules* | `--polymerase kod-one` found nothing that met every rule, so it gave some up (the warning names which). | Lower the annealing temperature as stated, or take an alternative, or widen `--span`. |
 | *the edited band is only N bp* | Under 100 bp; easy to run off the end of a gel. | Raise `--span` to push the primers outwards. |
+
+## Primers for KOD One
+
+The defaults describe a generic primer: Tm 60 °C, 20–30 nt, GC 40–60 %.
+`--polymerase kod-one` replaces them with the primer design rules in Toyobo's
+manual for KOD One PCR Master Mix (KMM-101 / KMM-201), applied in the manual's
+own order of precedence:
+
+1. 25–35 nt, nearest-neighbour Tm of 65 °C or above;
+2. GC content 45–60 %;
+3. GC towards the 5′ end — 60–70 % over the 5′ half against 40–50 % over the
+   3′ half;
+4. a G or C as the 3′-terminal base;
+5. no hairpin and no 3′ self-dimer.
+
+The Tm is computed at 0.5 µM primer and 50 mM Na⁺, the conditions the manual
+quotes it under (the default preset uses 250 nM). A primer pair must match
+within 2 °C. KOD One anneals at the primer Tm minus 5 °C and extends at 68 °C at
+5 s per kb, so the report ends with the annealing temperature and the minimum
+extension time for the unedited band, and the "unedited band is long" warning
+moves from 3 kb to 8 kb (a 40 s extension).
+
+A window of a kilobase or two does not always contain a primer that satisfies
+all five. Unless `--no-relax` is given, the rules are then given up one at a
+time **from the bottom of the list upwards** — the 3′-terminal base, then the
+GC distribution (first as bands, then as a direction only), then the GC
+window (40–65 %), and last the length and Tm (to 22–35 nt above 63 °C, then to
+20–40 nt above 60 °C). A rule is only given up while every rule above it still
+holds. Hairpins and self-dimers are never given up. Stricter steps always rank
+above looser ones, and a primer found on a relaxed step carries a warning that
+names what was given up and the annealing temperature to use. `--no-relax`
+designs under the full rules or reports that nothing fits.
+
+The default preset is unchanged. Values you pass (`--tm-range`, `--length`,
+`--gc`, `--tm`, `--max-tm-diff`) override the preset's. From Python:
+
+```python
+from genotyping_primers import DesignConfig
+
+config = DesignConfig.kod_one(homology_arm=43)          # the full preset
+strict = DesignConfig.kod_one(relax=False)              # no relaxation
+```
+
+The hairpin and self-dimer checks are geometric counts (a stem of more than 4
+bp across a loop of 3 or more bases; a self-complementary 3′ end of more than 4
+bases), not free-energy predictions. Treat a pair that passes as "no obvious
+structure", and check the final pair in your usual tool.
 
 ## Specificity
 
@@ -216,11 +264,13 @@ Two things worth knowing:
 | `--arm BP` | 43 | homology arm; primers excluded from this much on each side |
 | `--min-clearance BP` | 20 | warn below this distance from the excluded zone |
 | `--span BP` | 1000 | how far beyond the excluded zone to search |
-| `--tm C` | 60 | target melting temperature (nearest-neighbour, SantaLucia 1998) |
-| `--tm-range LO,HI` | 58,62 | acceptable Tm window |
-| `--max-tm-diff C` | 3 | largest Tm difference within a pair |
-| `--length LO,HI` | 20,30 | acceptable primer length |
-| `--gc LO,HI` | 0.4,0.6 | acceptable GC fraction |
+| `--polymerase` | default | `default`, or `kod-one` for the [KOD One rules](#primers-for-kod-one) |
+| `--no-relax` | | with `kod-one`, design under the full rules or report that nothing fits |
+| `--tm C` | 60 (65 with `kod-one`) | target melting temperature (nearest-neighbour, SantaLucia 1998) |
+| `--tm-range LO,HI` | 58,62 (65,72) | acceptable Tm window |
+| `--max-tm-diff C` | 3 (2) | largest Tm difference within a pair |
+| `--length LO,HI` | 20,30 (25,35) | acceptable primer length |
+| `--gc LO,HI` | 0.4,0.6 (0.45,0.6) | acceptable GC fraction |
 | `--specificity` | auto | `auto`, `gggenome`, `fasta`, `local`, `none` |
 | `--gggenome-db DB` | by species | GGGenome database name |
 | `--genome-fasta PATH` | | local assembly for an offline genome-wide count |
@@ -238,7 +288,8 @@ valid but no pair was found.
 Beyond the options, candidates are also rejected for a run of 5 identical
 bases, a 3' end that pairs over more than 4 bases with the other primer, an
 absent or excessive GC clamp (1–3 G/C in the last five bases), and any overlap
-with an ambiguity code.
+with an ambiguity code. With `--polymerase kod-one` they are also rejected for
+a hairpin or a self-complementary 3' end.
 
 ## As a library
 

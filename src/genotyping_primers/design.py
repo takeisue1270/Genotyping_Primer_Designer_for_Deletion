@@ -7,8 +7,14 @@ wrapper over ``design``.
 from __future__ import annotations
 
 import logging
+import math
 
-from .config import PRIMER_3PRIME_SEED, DesignConfig
+from .config import (
+    KOD_ONE_ANNEALING_OFFSET,
+    KOD_ONE_EXTENSION_SEC_PER_KB,
+    PRIMER_3PRIME_SEED,
+    DesignConfig,
+)
 from .ensembl import EnsemblClient, parse_locus
 from .models import Deletion, DesignResult, Target
 from .primers import annotate_specificity, collect_candidates, rank_pairs
@@ -272,6 +278,19 @@ def design(
 
     notes = list(extra_notes or []) + notes
     notes.append(f"Specificity: {checker.describe().rstrip('.')}.")
+
+    if config.polymerase == "kod-one" and pairs:
+        best = pairs[0]
+        anneal = min(best.forward.tm, best.reverse.tm) - KOD_ONE_ANNEALING_OFFSET
+        extension = max(
+            1, math.ceil(best.wt_product / 1000 * KOD_ONE_EXTENSION_SEC_PER_KB)
+        )
+        notes.append(
+            f"KOD One conditions for pair 1: anneal at {anneal:.0f} C (the lower primer Tm "
+            f"minus {KOD_ONE_ANNEALING_OFFSET:.0f} C), extend at 68 C for at least "
+            f"{extension} s ({KOD_ONE_EXTENSION_SEC_PER_KB:.0f} s/kb, for the "
+            f"{best.wt_product:,} bp unedited band)."
+        )
 
     shift = deletion.net_change
     if shift == 0:

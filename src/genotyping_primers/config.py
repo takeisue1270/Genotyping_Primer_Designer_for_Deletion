@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .sequtils import DEFAULT_PRIMER_NM
+
 # --- Where a primer may sit --------------------------------------------------
 
 #: Bases on each side of the deletion that primers must avoid, i.e. the length
@@ -63,6 +65,69 @@ PRIMER_MAX_DIMER = 4
 
 #: How many ranked candidates per side are put through the specificity check.
 PRIMER_CANDIDATES_PER_SIDE = 10
+
+# --- The KOD One preset --------------------------------------------------------
+#
+# ``--polymerase kod-one`` swaps the generic defaults above for the primer design
+# rules in TOYOBO's manual for KOD One PCR Master Mix (KMM-101/201), in the
+# manual's own order of precedence:
+#
+#   1. 25-35 mer with a nearest-neighbour Tm of 65 C or above (long targets);
+#      the general protocol allows 22-35 mer above 63 C.
+#   2. GC content 45-60 %.
+#   3. GC distributed towards the 5' end: 60-70 % over the 5' half against
+#      40-50 % over the 3' half. GC piled at the 3' end gives smears and
+#      extra bands.
+#   4. A G or C as the 3'-terminal base.
+#   5. No hairpin and no primer-dimer.
+#
+# A genomic window rarely offers a primer that meets all five, so
+# ``primers.relaxation_ladder`` gives them up from the bottom of the list
+# upwards and every design reports the step it was found at. Rule 5 is never
+# given up. The default preset is unchanged and uses none of this.
+
+POLYMERASES = ("default", "kod-one")
+
+KOD_ONE_LENGTH_RANGE = (25, 35)
+
+#: The floor is the manual's rule; the ceiling only stops the search wandering
+#: into primers that would anneal above the 68 C extension step.
+KOD_ONE_TM_TARGET = 65.0
+KOD_ONE_TM_RANGE = (65.0, 72.0)
+
+KOD_ONE_GC_RANGE = (0.45, 0.60)
+KOD_ONE_GC_5PRIME_HALF = (0.60, 0.70)
+KOD_ONE_GC_3PRIME_HALF = (0.40, 0.50)
+KOD_ONE_MAX_TM_DIFF = 2.0
+
+#: The manual quotes Tm at 0.5 uM primer and 50 mM Na+; the default preset
+#: uses 250 nM, a typical vendor figure.
+KOD_ONE_PRIMER_NM = 500.0
+
+#: Longest hairpin stem tolerated, and the smallest loop that counts as one.
+#: Checked at every step of the ladder.
+PRIMER_MAX_HAIRPIN_STEM = 4
+PRIMER_HAIRPIN_MIN_LOOP = 3
+
+#: Relaxation steps, each only ever a loosening of the step before.
+KOD_ONE_RELAXED_GC_RANGE = (0.40, 0.65)
+#: The general protocol rather than the long-target rule.
+KOD_ONE_FALLBACK_LENGTH_RANGE = (22, 35)
+KOD_ONE_FALLBACK_TM_FLOOR = 63.0
+#: A conventional primer, below anything the manual asks for. Reported loudly,
+#: because the annealing temperature has to come down with it.
+KOD_ONE_LAST_RESORT_LENGTH_RANGE = (20, 40)
+KOD_ONE_LAST_RESORT_TM_FLOOR = 60.0
+KOD_ONE_LAST_RESORT_GC_RANGE = (0.35, 0.70)
+KOD_ONE_LAST_RESORT_MAX_TM_DIFF = 3.0
+
+#: KOD One anneals at Tm - 5 C and extends at 68 C at 5 s per kb.
+KOD_ONE_ANNEALING_OFFSET = 5.0
+KOD_ONE_EXTENSION_SEC_PER_KB = 5.0
+
+#: With 5 s/kb a 40 s extension covers about 8 kb, so the "slow amplification"
+#: warning moves out from the generic 3 kb to there.
+KOD_ONE_MAX_PRODUCT_WARN = 8_000
 
 # --- Reading the gel ---------------------------------------------------------
 
@@ -125,6 +190,17 @@ class DesignConfig:
     max_tm_diff: float = PRIMER_MAX_TM_DIFF
     candidates_per_side: int = PRIMER_CANDIDATES_PER_SIDE
 
+    # polymerase preset; the fields below stay inert (and the default run is
+    # unchanged) unless ``DesignConfig.kod_one()`` or --polymerase kod-one sets them
+    polymerase: str = "default"
+    primer_nm: float = DEFAULT_PRIMER_NM
+    gc_5prime_half: tuple[float, float] | None = None
+    gc_3prime_half: tuple[float, float] | None = None
+    require_gc_towards_5prime: bool = False
+    require_3prime_gc: bool = False
+    check_structure: bool = False
+    relax: bool = False
+
     # reading the gel
     min_band_difference: int = MIN_BAND_DIFFERENCE
     max_product_warn: int = MAX_PRODUCT_WARN
@@ -141,7 +217,37 @@ class DesignConfig:
     # reporting
     alternatives: int = 2
 
+    @classmethod
+    def kod_one(cls, **overrides) -> DesignConfig:
+        """The KOD One preset; anything in ``overrides`` replaces a preset value."""
+        values: dict = {
+            "polymerase": "kod-one",
+            "length_range": KOD_ONE_LENGTH_RANGE,
+            "tm_target": KOD_ONE_TM_TARGET,
+            "tm_range": KOD_ONE_TM_RANGE,
+            "gc_range": KOD_ONE_GC_RANGE,
+            "max_tm_diff": KOD_ONE_MAX_TM_DIFF,
+            "primer_nm": KOD_ONE_PRIMER_NM,
+            "gc_5prime_half": KOD_ONE_GC_5PRIME_HALF,
+            "gc_3prime_half": KOD_ONE_GC_3PRIME_HALF,
+            "require_gc_towards_5prime": True,
+            "require_3prime_gc": True,
+            "check_structure": True,
+            "relax": True,
+            "max_product_warn": KOD_ONE_MAX_PRODUCT_WARN,
+        }
+        values.update(overrides)
+        return cls(**values)
+
     def __post_init__(self) -> None:
+        if self.polymerase not in POLYMERASES:
+            raise ValueError(f"polymerase must be one of {list(POLYMERASES)}")
+        if self.primer_nm <= 0:
+            raise ValueError("primer_nm must be > 0")
+        for name in ("gc_5prime_half", "gc_3prime_half"):
+            band = getattr(self, name)
+            if band is not None and not 0 <= band[0] <= band[1] <= 1:
+                raise ValueError(f"{name} must satisfy 0 <= low <= high <= 1")
         if self.homology_arm < 0:
             raise ValueError("homology_arm must be >= 0")
         if self.min_clearance < 0:
@@ -167,6 +273,9 @@ class DesignConfig:
 
 __all__ = [
     "DesignConfig",
+    "POLYMERASES",
+    "KOD_ONE_ANNEALING_OFFSET",
+    "KOD_ONE_EXTENSION_SEC_PER_KB",
     "GGGENOME_DELAY",
     "MAX_PRODUCT_WARN",
     "MIN_BAND_DIFFERENCE",
