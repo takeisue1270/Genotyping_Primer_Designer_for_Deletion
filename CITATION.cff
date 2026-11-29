@@ -7,7 +7,7 @@ authors:
   - family-names: "Takesue"
     given-names: "Hiroaki"
     orcid: "https://orcid.org/0000-0001-8585-5494"
-version: 0.1.0
+version: 1.0.0
 license: MIT
 repository-code: "https://github.com/takeisue1270/Genotyping_Primer_Designer_for_Deletion"
 url: "https://github.com/takeisue1270/Genotyping_Primer_Designer_for_Deletion"

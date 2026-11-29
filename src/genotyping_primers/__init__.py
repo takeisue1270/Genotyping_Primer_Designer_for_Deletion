@@ -26,7 +26,7 @@ from .design import (
 from .models import Deletion, DesignResult, Primer, PrimerPair, SpecificityHits, Target
 from .report import text_report, write_maps, write_tsv
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "Deletion",
